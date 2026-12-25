@@ -5,6 +5,7 @@
 // Subcommands:
 //   gen-secrets                 Print a ready-to-use .env (run once, on the host)
 //   provision-inbox  [flags]    Connect an IMAP/SMTP mailbox (creds encrypted at rest)
+//   connect          [flags]    Print a link that connects a Gmail or Outlook mailbox
 //   create-key       [flags]    Mint a scoped MCP API key (printed once)
 //   list-inboxes                List connected inboxes
 //   list-keys                   List active API keys (prefixes only)
@@ -14,6 +15,8 @@
 // gateway using SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY, exactly like the
 // server, so credential encoding round-trips byte-for-byte with production.
 // ============================================================
+
+import { CONNECT_LINK_TTL_MS, CONNECT_PROVIDERS, isConnectProvider, mintConnectToken } from "./connect-link.ts";
 
 const SEED_WORKSPACE_ID = "00000000-0000-0000-0000-000000000001";
 const SEED_USER_ID = "00000000-0000-0000-0000-000000000001";
@@ -180,13 +183,27 @@ ENCRYPTION_KEY=${randomHex(32)}
 # Secret guarding the POST /dispatch scheduled-send flush
 DISPATCH_SECRET=${randomHex(32)}
 
-# Public base URL of this server (used only for reconnect links in errors).
-# For the optional TLS proxy, set it to https://<your DNS name>.
+# Public base URL of this server. Google and Microsoft return here after a
+# sign-in. For remote access, set it to https://<your DNS name>.
 APP_URL=http://localhost:8787
 
 # Host port the MCP server listens on -> http://localhost:<MCP_PORT>.
 # It binds to 127.0.0.1 only and is not exposed to the LAN/internet.
 MCP_PORT=8787
+
+# Remote access over HTTPS (README, "Remote access"): your DNS name, and the
+# Caddy proxy added to every make command.
+# MCP_PUBLIC_HOST=mcp.example.com
+# COMPOSE_FILE=docker-compose.yml:docker-compose.tls.yml
+
+# Your own Google and Microsoft apps, for mailboxes you connect by signing in
+# (README, "Gmail and Microsoft 365"). Leave empty if you only use IMAP.
+GMAIL_CLIENT_ID=
+GMAIL_CLIENT_SECRET=
+OUTLOOK_CLIENT_ID=
+OUTLOOK_CLIENT_SECRET=
+# common = any Microsoft account; or your tenant ID to allow only that one.
+OUTLOOK_TENANT_ID=common
 `;
   // Print to stdout so the caller can inspect or redirect (`> .env`).
   console.log(env);
@@ -240,10 +257,14 @@ async function cmdProvisionInbox(flags: Record<string, string | string[]>) {
       imap_host: imapHost,
       imap_port: imapHost ? imapPort : null,
       imap_tls: true,
+      // 143 and 587 start in plain text and upgrade; the server does not infer
+      // that from the port, so a mailbox saved as "tls" there cannot connect.
+      imap_security: imapPort === 143 ? "starttls" : "tls",
       imap_username: username,
       smtp_host: smtpHost,
       smtp_port: smtpHost ? smtpPort : null,
       smtp_tls: true,
+      smtp_security: smtpPort === 587 ? "starttls" : "tls",
       imap_password: encrypted,
       oauth_access_token: null,
       oauth_refresh_token: null,
@@ -257,6 +278,25 @@ async function cmdProvisionInbox(flags: Record<string, string | string[]>) {
   );
   if (error) die(`failed to save inbox: ${error.message}`);
   console.log(`✓ connected ${email} (${service}, imap ${imapHost}:${imapPort} / smtp ${smtpHost}:${smtpPort})`);
+}
+
+async function cmdConnect(flags: Record<string, string | string[]>) {
+  const provider = flags.provider;
+  if (!isConnectProvider(provider)) die(`--provider must be one of: ${CONNECT_PROVIDERS.join(", ")}`);
+  const prefix = provider === "gmail" ? "GMAIL" : "OUTLOOK";
+  if (!Deno.env.get(`${prefix}_CLIENT_ID`)) {
+    die(`${prefix}_CLIENT_ID is not set. Register an app first (README, "Gmail and Microsoft 365"), then add it to .env and run \`make up\`.`);
+  }
+  const appUrl = Deno.env.get("APP_URL")?.replace(/\/+$/, "");
+  if (!appUrl) die("APP_URL must be set in .env");
+
+  const link = new URL(`${appUrl}/auth/${provider}`);
+  link.searchParams.set("link", await mintConnectToken(provider, Deno.env.get("ENCRYPTION_KEY") ?? ""));
+  console.log(`Open this link in a browser and sign in to the mailbox. It connects one mailbox
+and is valid for ${CONNECT_LINK_TTL_MS / 60_000} minutes. Do not share it.
+
+    ${link}
+`);
 }
 
 async function cmdCreateKey(flags: Record<string, string | string[]>) {
@@ -333,7 +373,7 @@ async function cmdListInboxes() {
     .order("created_at", { ascending: true });
   if (error) die(error.message);
   if (!data?.length) {
-    console.log("(no inboxes connected, run `make provision`)");
+    console.log("(no inboxes connected, run `make provision` or `make connect`)");
     return;
   }
   for (const r of data) {
@@ -387,6 +427,9 @@ switch (cmd) {
   case "provision-inbox":
     await cmdProvisionInbox(flags);
     break;
+  case "connect":
+    await cmdConnect(flags);
+    break;
   case "create-key":
     await cmdCreateKey(flags);
     break;
@@ -414,6 +457,8 @@ Commands:
                                            (password via IMAP_PASSWORD env;
                                            one host alone makes it receive-
                                            or send-only)
+  connect --provider gmail|outlook         Print a link that connects a Google
+                                           or Microsoft mailbox by signing in
   create-key [--name <n>] [--scopes a,b] \\
       [--inbox <addr|id> ...] \\
       [--expires-days <n>]                 Mint a scoped MCP API key

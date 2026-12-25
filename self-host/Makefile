@@ -5,6 +5,7 @@
 #   make setup        # generate .env (secrets), run once
 #   make up           # build + start the stack
 #   make provision EMAIL=you@example.com IMAP_HOST=imap.example.com SMTP_HOST=smtp.example.com
+#   make connect PROVIDER=gmail     # or outlook: sign in instead of a password
 #   make key          # mint an MCP API key
 #
 # Then point your MCP client at  http://localhost:8787  with
@@ -14,7 +15,7 @@
 COMPOSE ?= docker compose
 DENO_IMG ?= denoland/deno:2.1.4
 
-.PHONY: help setup up down logs ps restart build provision key keys inboxes revoke dispatch migrate psql destroy
+.PHONY: help setup up down logs ps restart build provision connect key keys inboxes revoke dispatch migrate psql destroy
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -65,6 +66,10 @@ provision: ## Connect an IMAP/SMTP inbox. Vars: EMAIL, IMAP_HOST, SMTP_HOST [IMA
 	  $(if $(USERNAME),--username "$(USERNAME)",) \
 	  $(if $(SERVICE),--service "$(SERVICE)",) \
 	  $(if $(DISPLAY_NAME),--display-name "$(DISPLAY_NAME)",)
+
+connect: ## Print a link that connects a Google or Microsoft mailbox. Var: PROVIDER (gmail or outlook)
+	@if [ -z "$(PROVIDER)" ]; then echo "usage: make connect PROVIDER=gmail|outlook"; exit 1; fi
+	@$(COMPOSE) run --rm cli connect --provider "$(PROVIDER)"
 
 key: ## Mint an MCP API key. Vars: NAME, SCOPES (comma), INBOX (email/id), EXPIRES_DAYS
 	$(COMPOSE) run --rm cli create-key \

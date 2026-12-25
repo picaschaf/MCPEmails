@@ -6,7 +6,8 @@
 #   db        Postgres 16, schema applied on first boot
 #   postgrest PostgREST, the REST layer supabase-js speaks to
 #   gateway   nginx, exposes PostgREST under /rest/v1/
-#   mcp-server the Deno MCP server (the same code as mcpemails.com)
+#   mcp-server the Deno MCP server (the same code as mcpemails.com), plus the
+#             Google and Microsoft mailbox sign-in under /auth/
 #
 # Optional (profile "scheduler"):
 #   dispatcher polls POST /dispatch every minute to flush scheduled sends
@@ -84,6 +85,12 @@ services:
       # deployment on its own address normally wants. See docs/smtp-relay.md.
       SMTP_RELAY_URL: ${SMTP_RELAY_URL:-}
       SMTP_RELAY_HOSTS: ${SMTP_RELAY_HOSTS:-}
+      # Your own Google and Microsoft apps. Empty disables that sign-in.
+      GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
+      GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
+      OUTLOOK_CLIENT_ID: ${OUTLOOK_CLIENT_ID:-}
+      OUTLOOK_CLIENT_SECRET: ${OUTLOOK_CLIENT_SECRET:-}
+      OUTLOOK_TENANT_ID: ${OUTLOOK_TENANT_ID:-common}
     ports:
       # Keep bearer-token traffic on this machine by default. For remote access,
       # use docker-compose.tls.yml rather than publishing this port directly.
@@ -114,7 +121,10 @@ services:
       SUPABASE_URL: http://gateway
       SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_JWT:-}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
-    entrypoint: ["deno", "run", "--allow-net", "--allow-env", "cli/mcpe.ts"]
+      APP_URL: ${APP_URL:-http://localhost:8787}
+      GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
+      OUTLOOK_CLIENT_ID: ${OUTLOOK_CLIENT_ID:-}
+    entrypoint: ["deno", "run", "--allow-net", "--allow-env", "self-host/cli/mcpe.ts"]
 
 volumes:
   pgdata:

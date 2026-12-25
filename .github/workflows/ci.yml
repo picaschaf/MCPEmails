@@ -346,6 +346,13 @@ jobs:
         run: |
           deno check --node-modules-dir=none supabase/functions/attachment-extract/index.ts
           deno test --node-modules-dir=none --allow-read --allow-env supabase/functions/attachment-extract/
+      # The self-host entry point (Google and Microsoft sign-in) and its CLI.
+      # main.ts imports the server through a dynamic import, which `deno check`
+      # follows, so a renamed server export fails here. No --allow-net.
+      - name: Type check and test self-host
+        run: |
+          deno check --node-modules-dir=none self-host/server/main.ts self-host/cli/mcpe.ts
+          deno test --node-modules-dir=none --allow-env self-host/
       # Heads-up only, never fails: warns when a function's local sources pass
       # ~4.5 MB, near the 5 MB cap of `functions deploy --use-api`. The deploy
       # workflow then falls back to the Docker bundler on its own.

@@ -1,9 +1,9 @@
 # Optional public HTTPS entrypoint. Use only with a DNS name you control.
 #
-# Start it with:
-#   MCP_PUBLIC_HOST=mcp.example.com \
-#   APP_URL=https://mcp.example.com \
-#   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
+# Set these in .env, then run `make up`:
+#   MCP_PUBLIC_HOST=mcp.example.com
+#   APP_URL=https://mcp.example.com
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.tls.yml
 #
 # Caddy obtains and renews a publicly trusted certificate automatically. The
 # base compose file still binds port 8787 to loopback, so the MCP server itself

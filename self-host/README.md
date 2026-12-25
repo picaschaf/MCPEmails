@@ -10,11 +10,10 @@ open and auditable, and you can verify "email is fetched live and never stored" 
 yourself and watching the network.
 
 > **Scope.** This is the headless server: the MCP endpoint, its database, and a CLI to connect
-> mailboxes and mint keys. It is **IMAP/SMTP-first** (Fastmail, iCloud, Yahoo, Zoho, Yandex, or any
-> generic IMAP host via app password). Gmail/Outlook OAuth and the web dashboard are part of the
-> hosted product and are intentionally out of scope here, they pull in OAuth client secrets, a
-> session layer, and billing that a single-operator self-host does not need. (Outlook would also need
-> your own Microsoft Entra app registration.)
+> mailboxes and mint keys. Fastmail, iCloud, Yahoo, Zoho, Yandex and any other IMAP host connect with
+> an app password. Gmail, Google Workspace, Outlook.com and Microsoft 365 connect by
+> [signing in](#gmail-and-microsoft-365), through a Google Cloud or Microsoft Entra app that you
+> register yourself. The web dashboard is part of the hosted product and is not included.
 
 ---
 
@@ -24,7 +23,8 @@ yourself and watching the network.
 ┌──────────────┐   JSON-RPC over HTTP    ┌─────────────────────────────┐
 │  MCP client  │  Authorization: Bearer  │  mcp-server  (Deno)         │
 │ Claude/Cursor│ ─────────────────────▶  │  decrypts creds, fetches    │ ──▶ your mail
-└──────────────┘     mcpe_… API key      │  live from your provider    │     (IMAP/SMTP)
+└──────────────┘     mcpe_… API key      │  live from your provider    │     (IMAP/SMTP, Gmail
+                                         │                             │      API, MS Graph)
                                          └────────────┬────────────────┘
                                                       │ supabase-js
                                          ┌────────────▼───────┐  ┌──────────────┐
@@ -47,7 +47,7 @@ internet.
 | `db` | `postgres:16` + baked schema | Stores inboxes (encrypted creds), hashed API keys, activity log, scheduled sends |
 | `postgrest` | `postgrest/postgrest` | The REST layer the server talks to (`supabase-js`) |
 | `gateway` | `nginx` | Exposes PostgREST under the `/rest/v1/` path the server expects |
-| `mcp-server` | built from this repo's `supabase/functions/mcp-server` | The MCP server itself |
+| `mcp-server` | built from this repo's `supabase/functions/mcp-server` | The MCP server itself, plus the Google and Microsoft sign-in under `/auth/` (`self-host/server`) |
 | `dispatcher` *(optional)* | `curlimages/curl` | Flushes scheduled sends once a minute |
 
 ## Requirements
@@ -119,18 +119,84 @@ create an `A`/`AAAA` DNS record for a hostname you control and point it at this 
 ports 80 and 443 reachable from the internet. Caddy uses port 80 for ACME validation and redirects
 all HTTP traffic to HTTPS.
 
+Then set these three values in `.env` and run `make up`:
+
 ```bash
-cd self-host
-MCP_PUBLIC_HOST=mcp.example.com \
-APP_URL=https://mcp.example.com \
-docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
+MCP_PUBLIC_HOST=mcp.example.com
+APP_URL=https://mcp.example.com
+COMPOSE_FILE=docker-compose.yml:docker-compose.tls.yml
 ```
 
+`COMPOSE_FILE` makes every `make` command include the proxy, so a later `make up` keeps it running.
+
 Configure the remote client with `https://mcp.example.com` and the same `Authorization: Bearer`
-header shown above. The base stack's `127.0.0.1:8787` listener remains local-only; Caddy reaches
+header shown above. In Claude, add a custom connector with that URL, choose “API key” as the
+sign-in method, paste the `mcpe_` key and send it as “Authorization: Bearer”.
+
+The base stack's `127.0.0.1:8787` listener remains local-only; Caddy reaches
 the MCP container over Docker's private network. For an existing reverse proxy, proxy to
 `http://127.0.0.1:8787`, terminate TLS there, preserve the `Authorization` header, and set
 `APP_URL` to the resulting `https://` URL. Never expose the upstream HTTP listener directly.
+
+## Gmail and Microsoft 365
+
+These mailboxes connect by signing in with Google or Microsoft. Both require an app registration that
+belongs to you; nothing goes through mcpemails.com. You register the app once and can then connect
+any number of accounts through it.
+
+Set up [remote access](#remote-access-https-only) first if you want it, because the redirect address
+you register has to match `APP_URL`. Without it, use `http://localhost:8787` in place of
+`https://mcp.example.com` below. If that server is another machine, forward the port while you sign in:
+`ssh -L 8787:localhost:8787 your-server`.
+
+### Google
+
+1. Create a project in the [Google Cloud console](https://console.cloud.google.com/) and enable the
+   **Gmail API** for it.
+2. Configure the OAuth consent screen (Google Auth Platform).
+   - If all your accounts are in one Google Workspace organisation, choose the audience **Internal**.
+   - Otherwise choose **External** and set the publishing status to **In production**. While the app is
+     in *Testing*, Google ends every sign-in after 7 days. You do not need to submit the app for
+     verification for your own use. Google then shows a warning during sign-in, which you continue
+     past under “Advanced”, and limits the app to 100 accounts.
+3. Create an OAuth client of type **Web application** with this authorised redirect URI:
+   `https://mcp.example.com/auth/gmail/callback`
+4. Put the client ID and secret into `.env` as `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`.
+
+A Workspace administrator can block apps that are not approved. In that case the app has to be
+trusted in the Google Admin console under Security → API controls.
+
+### Microsoft
+
+1. In the [Entra admin center](https://entra.microsoft.com/), create an app registration. Under
+   “Supported account types”, choose accounts in any organisation **and personal Microsoft accounts**
+   if you also want to connect Outlook.com, or only your own organisation if you do not.
+2. Add a platform of type **Web** with this redirect URI:
+   `https://mcp.example.com/auth/outlook/callback`
+3. Under “API permissions”, add these delegated Microsoft Graph permissions: `Mail.ReadWrite`,
+   `Mail.Send`, `offline_access`, `openid`, `profile`, `email`. Then select **Grant admin consent**.
+   Many organisations do not let users approve mail access themselves.
+4. Create a client secret and note when it expires. Once it has expired, no Microsoft mailbox can be
+   reached until you put a new one into `.env`.
+5. Put the application ID and the secret **value** into `.env` as `OUTLOOK_CLIENT_ID` and
+   `OUTLOOK_CLIENT_SECRET`. If the app is limited to your organisation, set `OUTLOOK_TENANT_ID` to its
+   tenant ID.
+
+### Connect the mailboxes
+
+```bash
+make up                           # apply the changed .env
+make connect PROVIDER=gmail       # or PROVIDER=outlook
+```
+
+`make connect` prints a link. Open it in any browser and sign in to the mailbox you want to connect.
+The link is valid for 15 minutes and connects one mailbox, so run the command again for each further
+account. If the address was connected with an app password before, the sign-in replaces it.
+
+When a sign-in stops working, for example after a password change, the server's answer contains a link
+to renew it. That link works without `make connect` and accepts only the same mailbox. Unused Outlook
+mailboxes are kept signed in automatically. Google ends a sign-in that has not been used for six
+months.
 
 ## Common provider presets
 
@@ -145,7 +211,18 @@ the MCP container over Docker's private network. For an existing reverse proxy, 
 
 > All of these require an **app-specific password** (not your login password), and IMAP/SMTP access
 > enabled in the provider's settings. If the SMTP host uses STARTTLS, use port 587; implicit TLS is
-> 465, the server picks the right handshake from the port.
+> 465, `make provision` picks the right handshake from the port.
+
+For iCloud, create the password at [account.apple.com](https://account.apple.com/) under
+“App-Specific Passwords”:
+
+```bash
+export IMAP_PASSWORD='xxxx-xxxx-xxxx-xxxx'
+make provision EMAIL=you@icloud.com SERVICE=icloud \
+  IMAP_HOST=imap.mail.me.com SMTP_HOST=smtp.mail.me.com SMTP_PORT=587
+```
+
+If the address uses your own domain with iCloud+, add `USERNAME=` with your `@icloud.com` address.
 
 ## Managing the instance
 
@@ -158,7 +235,8 @@ the MCP container over Docker's private network. For an existing reverse proxy, 
 | `make keys` | List active API keys (prefixes only) |
 | `make key NAME=… SCOPES=read:email,send:email INBOX=you@example.com EXPIRES_DAYS=90` | Mint a scoped, optionally inbox-restricted, expiring key |
 | `make revoke PREFIX=mcpe_ab1` | Revoke a key by prefix |
-| `make provision …` | Connect another mailbox |
+| `make provision …` | Connect another mailbox with an app password |
+| `make connect PROVIDER=gmail` | Print a link that connects a Google mailbox (`outlook` for Microsoft) |
 | `make migrate` | Upgrade the database schema after pulling a new version (safe to re-run) |
 | `make psql` | Open a `psql` shell |
 | `make dispatch` | Manually flush due scheduled sends |
@@ -190,6 +268,9 @@ curl -fsS -X POST -H "X-Dispatch-Secret: $DISPATCH_SECRET" http://localhost:8787
   `127.0.0.1` by default. For remote clients, use the included `docker-compose.tls.yml` Caddy
   proxy or an equivalent TLS-terminating reverse proxy. Set `APP_URL` to the public `https://` URL
   and do not publish or port-forward the plaintext MCP port.
+- **Mailbox sign-in:** the `/auth/` routes are reachable wherever the MCP server is. Connecting a new
+  mailbox needs a link signed with your `ENCRYPTION_KEY`, and renewing one needs its inbox ID and a
+  sign-in to that same mailbox. The Google and Microsoft client secrets stay in `.env`.
 - **No outbound calls to us.** The only network the server makes is to your mail provider and your
   own Postgres. Verify it: `make logs S=mcp-server` and watch.
 - **Single-tenant.** One workspace, one operator, is seeded for you. Multi-user workspaces, roles and
@@ -198,16 +279,16 @@ curl -fsS -X POST -H "X-Dispatch-Secret: $DISPATCH_SECRET" http://localhost:8787
 ## How it maps to the hosted product
 
 The `mcp-server` container runs `supabase/functions/mcp-server/` **unmodified**, the same code as
-production. The only differences are operational, not behavioral:
+production, behind a small entry point (`self-host/server/`) that adds the mailbox sign-in. The only differences are operational, not behavioral:
 
 | | Hosted (mcpemails.com) | Self-host |
 | --- | --- | --- |
 | Backend | Supabase (Postgres + PostgREST + Auth + Vault + cron) | Postgres + PostgREST only |
 | Schema | 200+ migrations (auth, billing, OAuth clients, partitioned logs) | one consolidated, dependency-free schema |
-| Connect a mailbox | Web dashboard | `make provision` |
+| Connect a mailbox | Web dashboard | `make provision` or `make connect` |
 | Mint a key | Web dashboard | `make key` |
 | Scheduled-send cron | `pg_cron` + Vault | a 60-second `curl` loop (or your own cron) |
-| Gmail / Outlook OAuth | ✅ | ✗ (IMAP/SMTP via app password) |
+| Gmail / Outlook OAuth | Shared MCPEmails app | Your own Google Cloud and Entra apps |
 
 ## Troubleshooting
 
@@ -219,5 +300,14 @@ production. The only differences are operational, not behavioral:
   then `make up` to reinitialize the database with the current secrets.
 - **`make setup` says `.env` already exists**, it refuses to overwrite, because regenerating
   `ENCRYPTION_KEY` would orphan stored credentials. Delete `.env` deliberately to start clean.
+- **Google says `redirect_uri_mismatch`, or Microsoft says `AADSTS50011`**, the redirect URI
+  registered with the provider is not exactly `APP_URL` plus `/auth/gmail/callback` or
+  `/auth/outlook/callback`.
+- **Gmail asks for a new sign-in every week**, the Google app is still in *Testing*. Set it to
+  *In production* and connect the mailbox once more.
+- **Every Microsoft mailbox fails at the same time**, the client secret has probably expired. Create a
+  new one, update `.env` and run `make up`. The mailboxes do not have to be connected again.
+- **iCloud or another host on port 587 receives but cannot send**, the mailbox was connected by an
+  older version that stored the wrong encryption mode. Run its `make provision` command again.
 - **Auth errors from your client**, confirm the key is active (`make keys`) and the scope it needs
   is granted; the server returns `401` for unknown/expired keys, `403` for missing scopes.

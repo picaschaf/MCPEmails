@@ -455,8 +455,9 @@ make provision EMAIL=you@example.com IMAP_HOST=imap.fastmail.com SMTP_HOST=smtp.
 make key NAME="my agent"   # mint an mcpe_ key, then point your client at http://localhost:8787
 ```
 
-It is IMAP/SMTP-first (Fastmail, iCloud, Yahoo, Zoho, Yandex, generic) via app password; Gmail/Outlook
-OAuth and the web dashboard remain hosted-only (Outlook would also need your own Microsoft Entra app registration). The container runs `supabase/functions/mcp-server/`
+Fastmail, iCloud, Yahoo, Zoho, Yandex and other IMAP hosts connect with an app password. Gmail and
+Microsoft 365 connect by signing in, through a Google Cloud or Microsoft Entra app you register
+yourself (`make connect`). The web dashboard remains hosted-only. The container runs `supabase/functions/mcp-server/`
 unmodified; see [`self-host/README.md`](self-host/README.md) for the full guide.
 
 ## Internationalization
