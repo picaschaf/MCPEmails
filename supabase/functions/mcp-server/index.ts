@@ -656,6 +656,7 @@ import {
   resolveUploadedAttachment,
   supabaseUploadStore,
   UploadSlotError,
+  type UploadStore,
 } from "./attachment-uploads.ts";
 import {
   carriedAttachmentsOf,
@@ -1291,7 +1292,12 @@ const supabase = createClient(supabaseUrl, supabaseServiceKey, {
 });
 
 /** Upload slots for `draft` 'upload_link' and `attachments[].upload_id` (attachment-uploads.ts). */
-const uploadStore = supabaseUploadStore(supabase, supabaseUrl, supabaseServiceKey);
+const uploadStore: UploadStore = {
+  ...supabaseUploadStore(supabase, supabaseUrl, supabaseServiceKey),
+  // The self-host stack has no Storage service. Its entry point sets this to
+  // hold the files itself (self-host/server/uploads.ts); unset everywhere else.
+  ...(globalThis as { MCP_UPLOAD_OBJECTS?: Partial<UploadStore> }).MCP_UPLOAD_OBJECTS,
+};
 /** Download objects for the files extension (files-downloads.ts). */
 const downloadStore = supabaseDownloadStore(supabase, supabaseUrl);
 

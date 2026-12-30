@@ -246,6 +246,17 @@ Scopes (grant the minimum your agent needs): `read:email`, `send:email`, `manage
 `delete:email`, `manage:drafts`, `manage:contacts`, `schedule:email`. A key with no `--scopes`
 gets all of them; restrict with `INBOX=` to bind a key to specific mailboxes.
 
+## Attachments
+
+An assistant cannot pass a larger file through the conversation. It asks the server for an upload link
+instead (`draft` with `action: "upload_link"`) and gets two addresses that take the same file: one for
+`curl -T`, for assistants with a shell, and a page for your browser. The assistant then attaches the
+file by its `upload_id`.
+
+A link takes one file of up to 15 MB and works for two hours. The files stay in the memory of the
+`mcp-server` container, never on disk, and are dropped after those two hours or when it restarts. The
+links start with `APP_URL`, so the assistant or your browser has to reach the server there.
+
 ## Scheduled sends
 
 The hosted product dispatches scheduled mail with `pg_cron` + Vault. The self-host stack replaces
@@ -271,6 +282,8 @@ curl -fsS -X POST -H "X-Dispatch-Secret: $DISPATCH_SECRET" http://localhost:8787
 - **Mailbox sign-in:** the `/auth/` routes are reachable wherever the MCP server is. Connecting a new
   mailbox needs a link signed with your `ENCRYPTION_KEY`, and renewing one needs its inbox ID and a
   sign-in to that same mailbox. The Google and Microsoft client secrets stay in `.env`.
+- **Uploads:** `/upload/` accepts a file only with the random token of a link that was issued to an API
+  key. The token allows one upload and no download.
 - **No outbound calls to us.** The only network the server makes is to your mail provider and your
   own Postgres. Verify it: `make logs S=mcp-server` and watch.
 - **Single-tenant.** One workspace, one operator, is seeded for you. Multi-user workspaces, roles and
@@ -279,7 +292,8 @@ curl -fsS -X POST -H "X-Dispatch-Secret: $DISPATCH_SECRET" http://localhost:8787
 ## How it maps to the hosted product
 
 The `mcp-server` container runs `supabase/functions/mcp-server/` **unmodified**, the same code as
-production, behind a small entry point (`self-host/server/`) that adds the mailbox sign-in. The only differences are operational, not behavioral:
+production, behind a small entry point (`self-host/server/`) that adds the mailbox sign-in and
+holds uploaded attachments. The only differences are operational, not behavioral:
 
 | | Hosted (mcpemails.com) | Self-host |
 | --- | --- | --- |

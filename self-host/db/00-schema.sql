@@ -2974,8 +2974,8 @@ $$;
 
 -- ============================================================
 -- Upload slots for email attachments (20261119120000_attachment_uploads).
--- The self-host stack has no Storage service, so 'upload_link' answers
--- "uploads are unavailable"; the table exists so the lookups stay valid.
+-- The files themselves stay in the memory of the server
+-- (self-host/server/uploads.ts): this stack has no Storage service.
 -- ============================================================
 CREATE TABLE IF NOT EXISTS public.attachment_uploads (
   id                  uuid PRIMARY KEY,
@@ -2994,7 +2994,7 @@ CREATE INDEX IF NOT EXISTS attachment_uploads_expires_idx ON public.attachment_u
 
 -- Durable attach-route counts (20261206170000_attachment_usage_events).
 -- mcp-server writes the ChatGPT `files` rows; the hosted triggers that count
--- upload slots are left out, since self-host has no upload storage.
+-- upload slots are left out: nothing here reads them.
 CREATE TABLE IF NOT EXISTS public.attachment_usage_events (
   id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   occurred_at  timestamptz NOT NULL DEFAULT now(),

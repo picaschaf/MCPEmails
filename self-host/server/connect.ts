@@ -26,6 +26,7 @@ import {
   verifyConnectToken,
 } from "../cli/connect-link.ts";
 import type { ConnectedInbox, InboxStore } from "./inbox-store.ts";
+import { escapeHtml, htmlPage } from "./page.ts";
 import { ConnectError, type Env, MAIL_PROVIDERS, providerClient, type TokenResponse } from "./providers.ts";
 
 const SIGN_IN_TTL_MS = 10 * 60 * 1000;
@@ -224,40 +225,6 @@ export function createConnectHandler(deps: ConnectDeps): (req: Request) => Promi
   };
 }
 
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-}
-
 function page(status: number, title: string, message: string): Response {
-  const html = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>${escapeHtml(title)}</title>
-<style>
-:root { color-scheme: light dark; }
-body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 15vh auto 0; padding: 0 1.5rem; }
-h1 { font-size: 1.4rem; line-height: 1.3; }
-</style>
-</head>
-<body>
-<main>
-<h1>${escapeHtml(title)}</h1>
-<p>${escapeHtml(message)}</p>
-</main>
-</body>
-</html>
-`;
-  return new Response(html, {
-    status,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  return htmlPage(status, { title, body: `<p>${escapeHtml(message)}</p>` });
 }

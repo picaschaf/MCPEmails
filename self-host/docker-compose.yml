@@ -7,7 +7,8 @@
 #   postgrest PostgREST, the REST layer supabase-js speaks to
 #   gateway   nginx, exposes PostgREST under /rest/v1/
 #   mcp-server the Deno MCP server (the same code as mcpemails.com), plus the
-#             Google and Microsoft mailbox sign-in under /auth/
+#             Google and Microsoft mailbox sign-in under /auth/ and the upload
+#             of attachments under /upload
 #
 # Optional (profile "scheduler"):
 #   dispatcher polls POST /dispatch every minute to flush scheduled sends
